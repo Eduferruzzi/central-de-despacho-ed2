@@ -87,7 +87,7 @@ var (
 // Tamanho das seções
 // 25 foi escolhido após alguns testes
 // Talvez fique melhor se mudar de acordo com o tamanho do mapa
-const TAM_SECAO = 25
+const TAM_SECAO = 30
 
 // lerCampos lê a próxima linha da entrada e a divide em campos.
 // Devolve nil quando a entrada termina.
@@ -341,7 +341,7 @@ func acharHospProx(x, y int) (int, int, []Par) {
 // Considera o valor dele, a distância até o chamado e a distância até o hospital mais próximo
 // Fomos testando até achar o expoente 0.7 como um bom valor e o +1 evita divisão por 0
 func custoBeneficio(pos, dist int) float64 {
-	return math.Pow(float64(chamados[pos].Valor), 0.7) / math.Pow(float64(dist+chamados[pos].DistHosp+1), 1.2)
+	return math.Pow(float64(chamados[pos].Valor), 0.7) / float64(dist+chamados[pos].DistHosp+1)
 }
 
 // daPraChegar verifica se é possível ir até o chamado antes dele expirar
@@ -356,12 +356,12 @@ func acharMelhorChamado(x, y, turno int) (int, []Par) {
 	linhaAmbulancia, colunaAmbulancia := calcularSecao(y, x)
 	melhor, melhorCB := -1, -1.0
 	caminhoMelhor := []Par{}
-	for offy := -2; offy <= 2; offy++ {
+	for offy := -1; offy <= 1; offy++ {
 		linhaAtual := linhaAmbulancia + offy
 		if linhaAtual < 0 || linhaAtual >= linhas {
 			continue
 		}
-		for offx := -2; offx <= 2; offx++ {
+		for offx := -1; offx <= 1; offx++ {
 			colunaAtual := colunaAmbulancia + offx
 			if colunaAtual < 0 || colunaAtual >= colunas {
 				continue
@@ -498,7 +498,7 @@ func main() {
 			f.Close()
 			panic(r)
 		}
-	}() 
+	}()
 	leitor = bufio.NewScanner(os.Stdin)
 	leitor.Buffer(make([]byte, 1<<16), 1<<20)
 	escritor = bufio.NewWriter(os.Stdout)
