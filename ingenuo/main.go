@@ -341,7 +341,7 @@ func acharHospProx(x, y int) (int, int, []Par) {
 // Considera o valor dele, a distância até o chamado e a distância até o hospital mais próximo
 // Fomos testando até achar o expoente 0.7 como um bom valor e o +1 evita divisão por 0
 func custoBeneficio(pos, dist int) float64 {
-	return math.Pow(float64(chamados[pos].Valor), 0.7) / math.Pow(float64(dist+chamados[pos].DistHosp+1), 1.2)
+	return math.Pow(float64(chamados[pos].Valor), 0.7) / float64(dist+chamados[pos].DistHosp+1)
 }
 
 // daPraChegar verifica se é possível ir até o chamado antes dele expirar
