@@ -76,6 +76,12 @@ var (
 	// Seções para dividir o mapa em blocos TAM_SECAO x TAM_SECAO
 	secoes          [][][]int // Seções do mapa, X, Y, posicão dos chamados no slice de chamados
 	linhas, colunas int       // Quantidade de linhas e colunas na divisão do mapa
+	bloqueado       []bool
+
+	bfsPai      []int
+	bfsVisitado []uint32
+	bfsFila     []int
+	bfsGeracao  uint32
 )
 
 // Tamanho das seções
@@ -117,12 +123,18 @@ func distancia(x1, y1, x2, y2 int) (int, []Par) {
 	// return abs(x1-x2) + abs(y1-y2)
 	s := celula(y1, x1)
 	e := celula(y2, x2)
-	pai, _ := bfs(s, e)
+	if s == e {
+		return 0, nil
+	}
+	pai, alcancou := bfs(s, e)
+	if !alcancou {
+		return -1, nil
+	}
 	distancia := 0
 	caminho := []Par{}
-	for v := pai[e]; v != s; v = pai[v] {
+	for v := e; v != s; v = pai[v] {
 		distancia++
-		x, y := parCelula(v)
+		y, x := parCelula(v)
 		caminho = append(caminho, Par{X: x, Y: y})
 	}
 	return distancia, caminho
@@ -130,53 +142,62 @@ func distancia(x1, y1, x2, y2 int) (int, []Par) {
 
 // função para achar o caminho e distância até algum ponto no mapa
 // usamos a função da aula 11 como base
-func bfs(s, e int) ([]int, int) {
-	pai := make([]int, altura*largura)
-	marcado := make([]bool, altura*largura)
-	visitadas := 0
-	fila := []int{s}
-	marcado[s] = true
-	for len(fila) > 0 {
-		v := fila[0]
-		fila = fila[1:]
-		visitadas++
+func bfs(s, e int) ([]int, bool) {
+	bfsGeracao++
+	if bfsGeracao == 0 {
+		clear(bfsVisitado)
+		bfsGeracao = 1
+	}
+	geracao := bfsGeracao
+	bfsFila = append(bfsFila[:0], s)
+	bfsVisitado[s] = geracao
+	bfsPai[s] = s
+	direcoes := [4][2]int{{0, 1}, {1, 0}, {0, -1}, {-1, 0}}
+	for inicio := 0; inicio < len(bfsFila); inicio++ {
+		v := bfsFila[inicio]
 		if v == e {
-			break
+			return bfsPai, true
 		}
-		for _, w := range vizinhos(v) {
-			if !marcado[w] {
-				marcado[w] = true
-				pai[w] = v
-				fila = append(fila, w)
+		y, x := parCelula(v)
+		for _, d := range direcoes {
+			ny, nx := y+d[0], x+d[1]
+			if ny < 0 || ny >= altura || nx < 0 || nx >= largura {
+				continue
+			}
+			w := celula(ny, nx)
+			if !bloqueado[w] && bfsVisitado[w] != geracao {
+				bfsVisitado[w] = geracao
+				bfsPai[w] = v
+				bfsFila = append(bfsFila, w)
 			}
 		}
 	}
-	return pai, visitadas
+	return bfsPai, false
 }
 
 // função para achar a célula do mapa a partir da linha e coluna
 // usamos a função da aula 11 como base
 func celula(l, c int) int {
-	return l*colunas + c
+	return l*largura + c
 }
 
 func parCelula(v int) (int, int) {
-	return v / colunas, v % colunas
+	return v / largura, v % largura
 }
 
-// função para achar os vizinhos de uma célula
-// usamos a função da aula 11 como base
-func vizinhos(v int) []int {
-	l, c := parCelula(v)
-	var viz []int
-	for _, d := range [][2]int{{0, 1}, {1, 0}, {0, -1}, {-1, 0}} {
-		nl, nc := l+d[0], c+d[1]
-		sl, sc := calcularSecao(nl, nc)
-		if secoes[sl][sc][0] != -1 {
-			viz = append(viz, celula(nl, nc))
-		}
+func atualizarCaminho(a Ambulancia, caminho []Par, destinoX, destinoY int) []Par {
+	if len(caminho) == 0 {
+		return caminho
 	}
-	return viz
+	proximo := caminho[len(caminho)-1]
+	if a.X == proximo.X && a.Y == proximo.Y {
+		return caminho[:len(caminho)-1]
+	}
+	if distanciaManhattan(a.X, a.Y, proximo.X, proximo.Y) != 1 ||
+		bloqueado[celula(proximo.Y, proximo.X)] {
+		_, caminho = distancia(a.X, a.Y, destinoX, destinoY)
+	}
+	return caminho
 }
 
 // direcao devolve o movimento que aproxima (x, y) de (alvoX, alvoY),
@@ -209,6 +230,11 @@ func lerInicio() {
 	colunas = largura / TAM_SECAO
 
 	// Inicializa as seções do mapa
+	celulas := largura * altura
+	bloqueado = make([]bool, celulas)
+	bfsPai = make([]int, celulas)
+	bfsVisitado = make([]uint32, celulas)
+	bfsFila = make([]int, 0)
 	secoes = make([][][]int, linhas)
 	for i := 0; i < linhas; i++ {
 		secoes[i] = make([][]int, colunas)
@@ -234,6 +260,9 @@ func lerInicio() {
 		// Preenche as seções do mapa com os bloqueios
 		// (não preenche todo quadrado do bloqueio, apenas as bordas)
 		for y := y1; y <= y2; y++ {
+			for x := x1; x <= x2; x++ {
+				bloqueado[celula(y, x)] = true
+			}
 			if y == y1 || y == y2 {
 				for x := x1; x <= x2; x++ {
 					sl, sc := calcularSecao(y, x)
@@ -296,23 +325,23 @@ func removerExpirados(turno int) {
 // Percorre todos os hospitais, pois o número máximo de hospitais é 20, então não fica tão caro.
 func acharHospProx(x, y int) (int, int, []Par) {
 	melhor := 0
-	distanciaMelhor, caminhoMelhor := distancia(x, y, hospitais[melhor].X, hospitais[melhor].Y)
-	for i, h := range hospitais {
-		distancia, caminho := distancia(x, y, h.X, h.Y)
-		if distancia < distanciaMelhor {
-			melhor = i
-			distanciaMelhor = distancia
-			caminhoMelhor = caminho
+	distMenor := distanciaManhattan(x, y, hospitais[melhor].X, hospitais[melhor].Y)
+	for i, h := range hospitais[1:] {
+		dist := distanciaManhattan(x, y, h.X, h.Y)
+		if dist < distMenor {
+			melhor = i + 1
+			distMenor = dist
 		}
 	}
-	return melhor, distanciaMelhor, caminhoMelhor
+	dist, caminho := distancia(x, y, hospitais[melhor].X, hospitais[melhor].Y)
+	return melhor, dist, caminho
 }
 
 // custoBenefício calcula o quanto vale a pena ir até um chamado
 // Considera o valor dele, a distância até o chamado e a distância até o hospital mais próximo
 // Fomos testando até achar o expoente 0.7 como um bom valor e o +1 evita divisão por 0
 func custoBeneficio(pos, dist int) float64 {
-	return math.Pow(float64(chamados[pos].Valor), 0.7) / float64(dist+chamados[pos].DistHosp+1)
+	return math.Pow(float64(chamados[pos].Valor), 0.7) / math.Pow(float64(dist+chamados[pos].DistHosp+1), 1.2)
 }
 
 // daPraChegar verifica se é possível ir até o chamado antes dele expirar
@@ -324,29 +353,28 @@ func daPraChegar(x, y, pos, turno int) (bool, int) {
 
 // acharMelhorChamado retorna o melhor chamado para a ambulância
 func acharMelhorChamado(x, y, turno int) (int, []Par) {
-	// Calcula a seção do mapa em que a ambulância está
 	linhaAmbulancia, colunaAmbulancia := calcularSecao(y, x)
-	melhor, melhorCB := -1, -1.0 // Melhor chamado e seu custo-benefício
-	caminhoMelhor := []Par{}     // Caminho até o melhor chamado
-	// Faz uma varredura nas seções ao redor da ambulância, incluindo a atual
-	for offy := -1; offy <= 1; offy++ {
+	melhor, melhorCB := -1, -1.0
+	caminhoMelhor := []Par{}
+	for offy := -2; offy <= 2; offy++ {
 		linhaAtual := linhaAmbulancia + offy
-		// Verifica se a linha existe
 		if linhaAtual < 0 || linhaAtual >= linhas {
 			continue
 		}
-		for offx := -1; offx <= 1; offx++ {
+		for offx := -2; offx <= 2; offx++ {
 			colunaAtual := colunaAmbulancia + offx
-			// Verifica se a coluna existe
 			if colunaAtual < 0 || colunaAtual >= colunas {
 				continue
 			}
-			// Varre a seção atual e atualiza o melhor chamado e seu custo-benefício
 			melhor, melhorCB = varrerSecao(x, y, turno, linhaAtual, colunaAtual, melhor, melhorCB)
 		}
 	}
 	if melhor != -1 {
-		_, caminhoMelhor = distancia(x, y, chamados[melhor].X, chamados[melhor].Y)
+		dist, caminho := distancia(x, y, chamados[melhor].X, chamados[melhor].Y)
+		if dist < 0 {
+			return -1, nil
+		}
+		caminhoMelhor = caminho
 	}
 	return melhor, caminhoMelhor
 }
@@ -356,6 +384,9 @@ func varrerSecao(x, y, turno, linha, coluna, melhor int, melhorCB float64) (int,
 	secaoAtual := secoes[linha][coluna] // Pega o slice de chamados da seção atual
 	for i := 0; i < len(secaoAtual); i++ {
 		pos := secaoAtual[i]
+		if pos == -1 {
+			continue
+		}
 		chamado := chamados[pos]
 		// Verifica se o chamado expirou, se sim, remove do slice da seção atual trocando com o último
 		if chamado.Expirou {
@@ -389,7 +420,8 @@ func jogarTurno(turno int, ambulancias []Ambulancia) {
 		if a.Livre {
 			// Se tiver alvo, verifica se ele ainda é válido
 			if posAlvo != -1 {
-				dist, _ := distancia(a.X, a.Y, chamados[posAlvo].X, chamados[posAlvo].Y)
+				caminhoAlvo = atualizarCaminho(a, caminhoAlvo, chamados[posAlvo].X, chamados[posAlvo].Y)
+				dist := len(caminhoAlvo)
 				if chamados[posAlvo].Expirou || dist > chamados[posAlvo].Prazo-turno+1 {
 					chamados[posAlvo].Atribuido = false
 					posAlvo = -1
@@ -402,6 +434,7 @@ func jogarTurno(turno int, ambulancias []Ambulancia) {
 				// Se achar, marca o chamado como atribuído
 				if posAlvo != -1 {
 					chamados[posAlvo].Atribuido = true
+					hospAlvo[a.ID] = Alvo{pos: -1}
 				}
 			}
 
@@ -410,17 +443,23 @@ func jogarTurno(turno int, ambulancias []Ambulancia) {
 
 			// Se tiver alvo, anda na direção dele, senão vai para o hospital mais próximo
 			if posAlvo != -1 {
-				mov = direcao(a.X, a.Y, caminhoAlvo[len(caminhoAlvo)-1].X, caminhoAlvo[len(caminhoAlvo)-1].Y)
-				alvos[a.ID].caminho = caminhoAlvo[:len(caminhoAlvo)-1] // Remove a posição do caminho que acabou de andar
+				if len(caminhoAlvo) > 0 {
+					mov = direcao(a.X, a.Y, caminhoAlvo[len(caminhoAlvo)-1].X, caminhoAlvo[len(caminhoAlvo)-1].Y)
+				}
 			} else {
 				if hospAlvo[a.ID].pos == -1 {
 					melhor, _, caminho := acharHospProx(a.X, a.Y)
 					hospAlvo[a.ID] = Alvo{pos: melhor, caminho: caminho}
 				}
-				caminho := hospAlvo[a.ID].caminho
+				hosp := hospAlvo[a.ID]
+				caminho := hosp.caminho
+				if hosp.pos >= 0 {
+					h := hospitais[hosp.pos]
+					caminho = atualizarCaminho(a, caminho, h.X, h.Y)
+					hospAlvo[a.ID].caminho = caminho
+				}
 				if len(caminho) > 0 {
 					mov = direcao(a.X, a.Y, caminho[len(caminho)-1].X, caminho[len(caminho)-1].Y)
-					hospAlvo[a.ID].caminho = caminho[:len(caminho)-1] // Remove a última posição do caminho
 				}
 			}
 		} else {
@@ -434,10 +473,15 @@ func jogarTurno(turno int, ambulancias []Ambulancia) {
 				melhor, _, caminho := acharHospProx(a.X, a.Y)
 				hospAlvo[a.ID] = Alvo{pos: melhor, caminho: caminho}
 			}
-			caminho := hospAlvo[a.ID].caminho
+			hosp := hospAlvo[a.ID]
+			caminho := hosp.caminho
+			if hosp.pos >= 0 {
+				h := hospitais[hosp.pos]
+				caminho = atualizarCaminho(a, caminho, h.X, h.Y)
+				hospAlvo[a.ID].caminho = caminho
+			}
 			if len(caminho) > 0 {
 				mov = direcao(a.X, a.Y, caminho[len(caminho)-1].X, caminho[len(caminho)-1].Y)
-				hospAlvo[a.ID].caminho = caminho[:len(caminho)-1] // Remove a última posição do caminho
 			}
 		}
 		fmt.Fprintln(escritor, a.ID, mov)
@@ -454,7 +498,7 @@ func main() {
 			f.Close()
 			panic(r)
 		}
-	}()
+	}() 
 	leitor = bufio.NewScanner(os.Stdin)
 	leitor.Buffer(make([]byte, 1<<16), 1<<20)
 	escritor = bufio.NewWriter(os.Stdout)
@@ -502,7 +546,13 @@ func main() {
 			secoes[linha][coluna] = append(secoes[linha][coluna], pos)
 
 			// Inicializa a distância até o hospital mais próximo
-			_, chamados[pos].DistHosp, _ = acharHospProx(chamado.X, chamado.Y)
+			chamados[pos].DistHosp = distanciaManhattan(chamado.X, chamado.Y, hospitais[0].X, hospitais[0].Y)
+			for _, h := range hospitais[1:] {
+				dist := distanciaManhattan(chamado.X, chamado.Y, h.X, h.Y)
+				if dist < chamados[pos].DistHosp {
+					chamados[pos].DistHosp = dist
+				}
+			}
 		}
 
 		r := inteiro(lerCampos()[1]) // RECOLHIDOS r
