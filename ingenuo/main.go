@@ -316,10 +316,10 @@ func custoBeneficio(pos, dist int) float64 {
 }
 
 // daPraChegar verifica se é possível ir até o chamado antes dele expirar
-func daPraChegar(x, y, pos, turno int) (bool, int, []Par) {
-	dist, caminho := distancia(x, y, chamados[pos].X, chamados[pos].Y)
+func daPraChegar(x, y, pos, turno int) (bool, int) {
+	dist := distanciaManhattan(x, y, chamados[pos].X, chamados[pos].Y)
 	da := dist <= chamados[pos].Prazo-turno+1
-	return da, dist, caminho
+	return da, dist
 }
 
 // acharMelhorChamado retorna o melhor chamado para a ambulância
@@ -342,14 +342,17 @@ func acharMelhorChamado(x, y, turno int) (int, []Par) {
 				continue
 			}
 			// Varre a seção atual e atualiza o melhor chamado e seu custo-benefício
-			melhor, melhorCB, caminhoMelhor = varrerSecao(x, y, turno, linhaAtual, colunaAtual, melhor, melhorCB, caminhoMelhor)
+			melhor, melhorCB = varrerSecao(x, y, turno, linhaAtual, colunaAtual, melhor, melhorCB)
 		}
+	}
+	if melhor != -1 {
+		_, caminhoMelhor = distancia(x, y, chamados[melhor].X, chamados[melhor].Y)
 	}
 	return melhor, caminhoMelhor
 }
 
 // Varre uma seção do mapa e returna o melhor chamado e seu custo-benefício para a posição (x, y)
-func varrerSecao(x, y, turno, linha, coluna, melhor int, melhorCB float64, caminhoMelhor []Par) (int, float64, []Par) {
+func varrerSecao(x, y, turno, linha, coluna, melhor int, melhorCB float64) (int, float64) {
 	secaoAtual := secoes[linha][coluna] // Pega o slice de chamados da seção atual
 	for i := 0; i < len(secaoAtual); i++ {
 		pos := secaoAtual[i]
@@ -362,21 +365,20 @@ func varrerSecao(x, y, turno, linha, coluna, melhor int, melhorCB float64, camin
 			continue
 		} else {
 			// Verifica se dá para chegar no chamado antes de expirar e se ele já não está atribuído a outra ambulância
-			da, dist, caminho := daPraChegar(x, y, pos, turno)
+			da, dist := daPraChegar(x, y, pos, turno)
 			if !chamado.Atribuido && da {
 				// Calcula o custo-benefício do chamado e caso ele seja melhor, atualiza
 				cb := custoBeneficio(pos, dist)
 				if cb > melhorCB {
 					melhor = pos
 					melhorCB = cb
-					caminhoMelhor = caminho
 				}
 			}
 		}
 	}
 	// Atualiza o slice da seção atual
 	secoes[linha][coluna] = secaoAtual
-	return melhor, melhorCB, caminhoMelhor
+	return melhor, melhorCB
 }
 
 func jogarTurno(turno int, ambulancias []Ambulancia) {
