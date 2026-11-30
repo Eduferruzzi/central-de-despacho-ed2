@@ -44,10 +44,12 @@ type Hospital struct {
 	X, Y int
 }
 
+// Par é um par de coordenadas (X, Y)
 type Par struct {
 	X, Y int
 }
 
+// Alvo é um alvo de ambulância, um chamado ou hospital
 type Alvo struct {
 	pos     int
 	caminho []Par
@@ -76,8 +78,10 @@ var (
 	// Seções para dividir o mapa em blocos TAM_SECAO x TAM_SECAO
 	secoes          [][][]int // Seções do mapa, X, Y, posicão dos chamados no slice de chamados
 	linhas, colunas int       // Quantidade de linhas e colunas na divisão do mapa
-	bloqueado       []bool
+	bloqueado       []bool    // Marca células bloqueadas
 
+	// Variáveis para o BFS
+	// Aloca memória só uma vez
 	bfsPai      []int
 	bfsVisitado []uint32
 	bfsFila     []int
@@ -85,7 +89,7 @@ var (
 )
 
 // Tamanho das seções
-// 25 foi escolhido após alguns testes
+// 30 foi escolhido após alguns testes
 // Talvez fique melhor se mudar de acordo com o tamanho do mapa
 const TAM_SECAO = 30
 
@@ -119,6 +123,8 @@ func distanciaManhattan(x1, y1, x2, y2 int) int {
 	return abs(x1-x2) + abs(y1-y2)
 }
 
+// Calcula a distância real considerando os bloqueios
+// Usa BFS para achar o caminho mais curto
 func distancia(x1, y1, x2, y2 int) (int, []Par) {
 	// return abs(x1-x2) + abs(y1-y2)
 	s := celula(y1, x1)
@@ -140,8 +146,8 @@ func distancia(x1, y1, x2, y2 int) (int, []Par) {
 	return distancia, caminho
 }
 
-// função para achar o caminho e distância até algum ponto no mapa
-// usamos a função da aula 11 como base
+// Função para achar o caminho e distância até algum ponto no mapa
+// Usamos a função da aula 11 como base
 func bfs(s, e int) ([]int, bool) {
 	bfsGeracao++
 	if bfsGeracao == 0 {
@@ -175,16 +181,18 @@ func bfs(s, e int) ([]int, bool) {
 	return bfsPai, false
 }
 
-// função para achar a célula do mapa a partir da linha e coluna
-// usamos a função da aula 11 como base
+// Função para achar a célula do mapa a partir da linha e coluna
+// Usamos a função da aula 11 como base
 func celula(l, c int) int {
 	return l*largura + c
 }
 
+// A partir da celula, devolve a linha e coluna do mapa
 func parCelula(v int) (int, int) {
 	return v / largura, v % largura
 }
 
+// Atualiza o caminho da ambulância
 func atualizarCaminho(a Ambulancia, caminho []Par, destinoX, destinoY int) []Par {
 	if len(caminho) == 0 {
 		return caminho
@@ -232,13 +240,16 @@ func lerInicio() {
 	// Inicializa as seções do mapa
 	celulas := largura * altura
 	bloqueado = make([]bool, celulas)
-	bfsPai = make([]int, celulas)
-	bfsVisitado = make([]uint32, celulas)
-	bfsFila = make([]int, 0)
+
 	secoes = make([][][]int, linhas)
 	for i := 0; i < linhas; i++ {
 		secoes[i] = make([][]int, colunas)
 	}
+
+	// Inicializa as variáveis para o BFS
+	bfsPai = make([]int, celulas)
+	bfsVisitado = make([]uint32, celulas)
+	bfsFila = make([]int, 0)
 
 	h := inteiro(lerCampos()[1])
 	for i := 0; i < h; i++ {
@@ -258,21 +269,11 @@ func lerInicio() {
 		c := lerCampos() // x1 y1 x2 y2
 		x1, y1, x2, y2 := inteiro(c[0]), inteiro(c[1]), inteiro(c[2]), inteiro(c[3])
 		// Preenche as seções do mapa com os bloqueios
-		// (não preenche todo quadrado do bloqueio, apenas as bordas)
 		for y := y1; y <= y2; y++ {
 			for x := x1; x <= x2; x++ {
 				bloqueado[celula(y, x)] = true
-			}
-			if y == y1 || y == y2 {
-				for x := x1; x <= x2; x++ {
-					sl, sc := calcularSecao(y, x)
-					secoes[sl][sc] = append(secoes[sl][sc], -1) // -1 marca como bloqueio
-				}
-			} else {
-				sl, sc := calcularSecao(y, x1)
-				secoes[sl][sc] = append(secoes[sl][sc], -1)
-				sl, sc = calcularSecao(y, x2)
-				secoes[sl][sc] = append(secoes[sl][sc], -1)
+				sl, sc := calcularSecao(y, x)
+				secoes[sl][sc] = append(secoes[sl][sc], -1) // -1 marca como bloqueio
 			}
 		}
 	}
@@ -323,6 +324,8 @@ func removerExpirados(turno int) {
 
 // acharHospProx devolve o índice do hospital mais próximo do ponto (x, y) e a distância até ele.
 // Percorre todos os hospitais, pois o número máximo de hospitais é 20, então não fica tão caro.
+// Primeiro calcula a distância de Manhattan para achar o mais próximo, não necessariamente é melhor.
+// Mas custaria muito fazer a distância real para todos, por isso só usamos a real depois de filtar.
 func acharHospProx(x, y int) (int, int, []Par) {
 	melhor := 0
 	distMenor := distanciaManhattan(x, y, hospitais[melhor].X, hospitais[melhor].Y)
@@ -345,6 +348,7 @@ func custoBeneficio(pos, dist int) float64 {
 }
 
 // daPraChegar verifica se é possível ir até o chamado antes dele expirar
+// Calcula usando a distância de Manhattan, pois é mais barato que a distância real
 func daPraChegar(x, y, pos, turno int) (bool, int) {
 	dist := distanciaManhattan(x, y, chamados[pos].X, chamados[pos].Y)
 	da := dist <= chamados[pos].Prazo-turno+1
@@ -356,6 +360,7 @@ func acharMelhorChamado(x, y, turno int) (int, []Par) {
 	linhaAmbulancia, colunaAmbulancia := calcularSecao(y, x)
 	melhor, melhorCB := -1, -1.0
 	caminhoMelhor := []Par{}
+	// Varre a seção da ambulância e as seções vizinhas
 	for offy := -1; offy <= 1; offy++ {
 		linhaAtual := linhaAmbulancia + offy
 		if linhaAtual < 0 || linhaAtual >= linhas {
@@ -447,6 +452,7 @@ func jogarTurno(turno int, ambulancias []Ambulancia) {
 					mov = direcao(a.X, a.Y, caminhoAlvo[len(caminhoAlvo)-1].X, caminhoAlvo[len(caminhoAlvo)-1].Y)
 				}
 			} else {
+				// Se ainda não tiver hospital alvo, procura um
 				if hospAlvo[a.ID].pos == -1 {
 					melhor, _, caminho := acharHospProx(a.X, a.Y)
 					hospAlvo[a.ID] = Alvo{pos: melhor, caminho: caminho}
@@ -469,6 +475,7 @@ func jogarTurno(turno int, ambulancias []Ambulancia) {
 			}
 			// Volta ao estado sem alvo e vai para o hospital mais próximo
 			alvos[a.ID] = Alvo{pos: -1, caminho: []Par{}}
+			// Se ainda não tiver hospital alvo, procura um
 			if hospAlvo[a.ID].pos == -1 {
 				melhor, _, caminho := acharHospProx(a.X, a.Y)
 				hospAlvo[a.ID] = Alvo{pos: melhor, caminho: caminho}
@@ -491,6 +498,7 @@ func jogarTurno(turno int, ambulancias []Ambulancia) {
 }
 
 func main() {
+	// Função para debug
 	defer func() {
 		if r := recover(); r != nil {
 			f, _ := os.Create("erro_bot.txt")
